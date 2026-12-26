@@ -1,0 +1,17 @@
+# AI agent framework (also installs the matching openai package)
+openai-agents>=0.26,<0.27
+pydantic>=2.7
+
+# Configuration
+python-dotenv>=1.0
+
+# Terminal UI: markdown, diffs, panels, spinners + input line with history
+rich>=13.7
+prompt-toolkit>=3.0
+
+# Sandbox: control Docker Desktop from Python
+docker>=7.1
+
+# Testing and linting our own code
+pytest>=8.0
+ruff>=0.6

@@ -1,0 +1,26 @@
+[project]
+name = "pycode-crew"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Amanda Karunathilaka", email = "amandakarunathilaka111@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "docker>=7.1",
+    "openai-agents>=0.26,<0.27",
+    "prompt-toolkit>=3.0",
+    "pydantic>=2.7",
+    "pytest>=8.0",
+    "python-dotenv>=1.0",
+    "rich>=13.7",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+pycode-crew = "pycode_crew:main"
+
+[build-system]
+requires = ["uv_build>=0.12.19,<0.13.0"]
+build-backend = "uv_build"
