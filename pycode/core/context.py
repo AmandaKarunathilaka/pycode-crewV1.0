@@ -8,10 +8,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 TodoStatus = Literal["pending", "in_progress", "completed"]
 
+if TYPE_CHECKING:
+    from pycode.tools.sandbox import Sandbox
 
 @dataclass
 class TodoItem:
@@ -30,7 +32,7 @@ class SessionContext:
     permission_mode: PermissionMode = PermissionMode.ASK
     always_allowed: set[str] = field(default_factory=set)  # tools approved with "always"
     todos: list[TodoItem] = field(default_factory=list)
-    container_id: str | None = None  # the Docker sandbox for this session
+    sandbox: Sandbox | None = None  # the Docker sandbox for this session
     fix_rounds: int = 0              # test-fix rounds used in the current task
 
     def __post_init__(self) -> None:
