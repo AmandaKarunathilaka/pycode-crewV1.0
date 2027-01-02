@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import traceback
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from openai.types.responses import ResponseTextDeltaEvent
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import HTML
 from prompt_toolkit.history import FileHistory
+from prompt_toolkit.styles import Style
 
 from pycode.cli import render
 from pycode.core.context import SessionContext
@@ -64,23 +66,63 @@ async def run_turn(agent: Agent, ctx: SessionContext, history: list, user_text: 
     return result.to_input_list()
 
 
+# ---------- the input box ----------
+
+PROMPT_STYLE = Style.from_dict({
+    "rule": "ansibrightblack",
+    "prompt": "ansicyan bold",
+    "placeholder": "ansibrightblack italic",
+    "bottom-toolbar": "noreverse",  # plain toolbar, not the default inverted bar
+    "mode": "ansiyellow bold",
+    "hint": "ansibrightblack",
+})
+PLACEHOLDER = HTML('<placeholder>Try "create a calculator with tests"</placeholder>')
+
+
+def _rule() -> str:
+    """A line as wide as the terminal (minus 1, so it never wraps)."""
+    return "─" * (shutil.get_terminal_size().columns - 1)
+
+
+def _prompt_message() -> HTML:
+    return HTML(f"<rule>{_rule()}</rule>\n<prompt>❯ </prompt>")
+
+
+def _toolbar(ctx: SessionContext):
+    def build() -> HTML:
+        mode = ctx.permission_mode.value
+        return HTML(
+            f"<rule>{_rule()}</rule>\n"
+            f" <mode>» {mode} mode</mode><hint> · /help for commands · Ctrl+C cancels a run</hint>"
+        )
+    return build
+
+
 def repl(agent: Agent, ctx: SessionContext) -> None:
     render.banner(ctx.workspace, str(agent.model))
-    session = PromptSession(history=FileHistory(str(HISTORY_FILE)))
+    session = PromptSession(
+        history=FileHistory(str(HISTORY_FILE)),
+        style=PROMPT_STYLE,
+        erase_when_done=True,       # remove the input box after Enter
+        reserve_space_for_menu=0,   # no blank gap between input and toolbar
+    )
     history: list = []
 
     # One event loop for the whole session (see the Phase 2 fix).
     with asyncio.Runner() as runner:
         while True:
-            render.console.print()
             try:
-                # in_thread=True: prompt_toolkit runs in its own thread, so it never
-                # touches the event loop the agent uses.
-                text = session.prompt(HTML("<ansicyan><b>&gt;</b></ansicyan> "), in_thread=True).strip()
+                text = session.prompt(
+                    _prompt_message,                 # a function: redrawn if the window is resized
+                    placeholder=PLACEHOLDER,
+                    bottom_toolbar=_toolbar(ctx),
+                    in_thread=True,
+                ).strip()
             except (EOFError, KeyboardInterrupt):
                 break
             if not text:
                 continue
+            render.user_message(text)
             if text in ("/exit", "/quit"):
                 break
             if text == "/clear":

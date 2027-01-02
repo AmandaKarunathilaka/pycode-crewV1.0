@@ -3,7 +3,7 @@
 repl.py decides WHAT happened; this file decides HOW it looks.
 """
 from __future__ import annotations
-
+from pycode import __version__
 import json
 
 from rich.console import Console
@@ -67,16 +67,52 @@ def _is_problem(output: str) -> bool:
     return bool(lines) and lines[0].startswith("$ ") and len(lines) > 1 and lines[1] != "exit code 0"
 
 
+# ---------- logo: block letters, one colour per letter (like Lego bricks) ----------
+
+LOGO_LETTERS = {
+    "P": ["██████╗ ", "██╔══██╗", "██████╔╝", "██╔═══╝ ", "██║     ", "╚═╝     "],
+    "Y": ["██╗   ██╗", "╚██╗ ██╔╝", " ╚████╔╝ ", "  ╚██╔╝  ", "   ██║   ", "   ╚═╝   "],
+    "C": [" ██████╗", "██╔════╝", "██║     ", "██║     ", "╚██████╗", " ╚═════╝"],
+    "O": [" ██████╗ ", "██╔═══██╗", "██║   ██║", "██║   ██║", "╚██████╔╝", " ╚═════╝ "],
+    "D": ["██████╗ ", "██╔══██╗", "██║  ██║", "██║  ██║", "██████╔╝", "╚═════╝ "],
+    "E": ["███████╗", "██╔════╝", "█████╗  ", "██╔══╝  ", "███████╗", "╚══════╝"],
+}
+LOGO_WORD = "PYCODE"
+LOGO_COLORS = ["bright_red", "yellow", "dodger_blue1", "green3", "orange1", "magenta"]
+LOGO_WIDTH = sum(len(LOGO_LETTERS[ch][0]) for ch in LOGO_WORD)
+
+
+def logo() -> Text:
+    """Six rows of block letters; each letter its own colour."""
+    rows = []
+    for r in range(6):
+        row = Text()
+        for ch, color in zip(LOGO_WORD, LOGO_COLORS):
+            row.append(LOGO_LETTERS[ch][r], style=f"bold {color}")
+        rows.append(row)
+    return Text("\n").join(rows)
+
+
 # ---------- printing ----------
 
 def banner(workspace: object, model: str) -> None:
-    console.print(Panel.fit(
-        "[bold]PyCode Crew[/bold]  ·  a Python engineering team in your terminal\n"
-        f"[dim]project:[/dim] {escape(str(workspace))}\n"
-        f"[dim]model:[/dim]   {escape(model)}\n\n"
-        "[dim]Type a request in plain English · /exit to quit · Ctrl+C cancels a run[/dim]",
-        border_style="cyan",
-    ))
+    console.print()
+    if console.width > LOGO_WIDTH + 2:
+        console.print(logo())
+    else:  # narrow window: block letters would wrap into a mess
+        console.print(Text("PYCODE", style="bold magenta"))
+    console.print(
+        f" [bold]PyCode Crew[/bold] [dim]v{__version__} · a Python engineering team in your terminal[/dim]"
+    )
+    console.print(f" [dim]{escape(model)} · {escape(str(workspace))}[/dim]")
+    console.print()
+
+
+def user_message(text: str) -> None:
+    """Reprint the user's request as a grey block so it stands out from answers."""
+    console.print()
+    console.print(Text(f" ❯ {text} ", style="bold white on grey23"))
+    console.print()
 
 
 def tool_call(name: str, arguments: str) -> None:

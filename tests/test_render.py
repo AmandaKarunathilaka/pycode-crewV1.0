@@ -1,4 +1,5 @@
 from pycode.cli.render import describe_call, summarize
+from pycode.cli.render import LOGO_LETTERS, LOGO_WORD, logo
 
 
 def test_describe_call_shows_main_argument():
@@ -20,3 +21,13 @@ def test_summarize_run_output():
 
 def test_summarize_multiline_text():
     assert summarize("line one\nline two\nline three") == "line one  (+2 lines)"
+
+def test_logo_letters_are_aligned():
+    # every row of a letter must be the same width, or the logo looks broken
+    for ch in LOGO_WORD:
+        widths = {len(row) for row in LOGO_LETTERS[ch]}
+        assert len(widths) == 1, f"letter {ch} has uneven rows: {widths}"
+
+
+def test_logo_has_six_rows():
+    assert len(logo().plain.splitlines()) == 6
