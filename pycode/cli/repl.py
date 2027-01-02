@@ -1,76 +1,83 @@
-"""Phase 2 terminal loop: plain input and print.
+"""Terminal loop: read a request, run the agent, show what happens live.
 
-Phase 3 replaces the look (rich, permissions, diffs); the logic stays the same.
+Logic only. How things look lives in render.py.
 """
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import traceback
+from pathlib import Path
 
 from agents import Agent, MaxTurnsExceeded, Runner
 from openai.types.responses import ResponseTextDeltaEvent
+from prompt_toolkit import PromptSession
+from prompt_toolkit.formatted_text import HTML
+from prompt_toolkit.history import FileHistory
 
+from pycode.cli import render
 from pycode.core.context import SessionContext
 
 MAX_TURNS = 30  # tool-call steps allowed per request
-HELP = "Type a request in plain English.  Commands: /clear (forget the chat), /exit"
-DEBUG = os.getenv("PYCODE_DEBUG") == "1"  # set to 1 to print full error tracebacks
+DEBUG = os.getenv("PYCODE_DEBUG") == "1"
+HISTORY_FILE = Path.home() / ".pycode_history"
 
 
-def _short(text: object, limit: int = 120) -> str:
-    """One-line preview of a tool result."""
-    flat = " ".join(str(text).split())
-    return flat if len(flat) <= limit else flat[:limit] + "..."
-
-
-def _describe_call(raw_item: object) -> str:
-    """Show a tool call as name(main argument), never the whole file content."""
-    name = getattr(raw_item, "name", "tool")
-    try:
-        args = json.loads(getattr(raw_item, "arguments", "") or "{}")
-    except json.JSONDecodeError:
-        args = {}
-    key = next((k for k in ("path", "target", "pattern", "directory") if k in args), None)
-    return f"{name}({args[key]})" if key else f"{name}()"
+def _call_id(raw_item: object) -> str | None:
+    """Tool calls and their outputs share a call_id; outputs may be dicts."""
+    if isinstance(raw_item, dict):
+        return raw_item.get("call_id")
+    return getattr(raw_item, "call_id", None)
 
 
 async def run_turn(agent: Agent, ctx: SessionContext, history: list, user_text: str) -> list:
-    """Run one request through the agent loop, streaming output as it happens."""
+    """Run one request through the agent loop, drawing each event as it arrives."""
     turn_input = history + [{"role": "user", "content": user_text}]
     result = Runner.run_streamed(agent, turn_input, context=ctx, max_turns=MAX_TURNS)
+    view = render.StreamView()
+    tool_names: dict[str | None, str] = {}  # call_id -> tool name
 
-    async for event in result.stream_events():
-        if event.type == "raw_response_event" and isinstance(event.data, ResponseTextDeltaEvent):
-            print(event.data.delta, end="", flush=True)  # the model's words, as they arrive
-        elif event.type == "run_item_stream_event":
-            if event.item.type == "tool_call_item":
-                print(f"\n  ⏺ {_describe_call(event.item.raw_item)}", flush=True)
-            elif event.item.type == "tool_call_output_item":
-                print(f"    ⎿ {_short(event.item.output)}", flush=True)
-    print()
+    view.thinking()
+    try:
+        async for event in result.stream_events():
+            if event.type == "raw_response_event" and isinstance(event.data, ResponseTextDeltaEvent):
+                view.text(event.data.delta)
+            elif event.type == "run_item_stream_event":
+                if event.item.type == "tool_call_item":
+                    raw = event.item.raw_item
+                    name = getattr(raw, "name", "tool")
+                    tool_names[_call_id(raw)] = name
+                    view.stop()
+                    render.tool_call(name, getattr(raw, "arguments", ""))
+                    view.thinking("Working…")
+                elif event.item.type == "tool_call_output_item":
+                    view.stop()
+                    if tool_names.get(_call_id(event.item.raw_item)) == "update_todos":
+                        render.todos(ctx.todos)
+                    else:
+                        render.tool_result(event.item.output)
+                    view.thinking()
+    finally:
+        view.stop()  # always leave the screen clean, even after Ctrl+C
 
-    usage = result.context_wrapper.usage
-    cached = getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", 0) or 0
-    print(f"  [tokens: {usage.input_tokens:,} in ({cached:,} cached) · {usage.output_tokens:,} out]")
-    return result.to_input_list()  # full history, including this turn's tool calls
+    render.usage_line(result.context_wrapper.usage)
+    return result.to_input_list()
 
 
 def repl(agent: Agent, ctx: SessionContext) -> None:
-    print(f"PyCode Crew · Phase 2.1 (one event loop) · project: {ctx.workspace}")
-    print(HELP)
+    render.banner(ctx.workspace, str(agent.model))
+    session = PromptSession(history=FileHistory(str(HISTORY_FILE)))
     history: list = []
 
-    # One event loop for the whole session. asyncio.run() per turn would create and
-    # close a new loop each time, but the OpenAI client keeps its connection on the
-    # first loop, which causes "Event loop is closed" on the second request.
+    # One event loop for the whole session (see the Phase 2 fix).
     with asyncio.Runner() as runner:
         while True:
+            render.console.print()
             try:
-                text = input("\n> ").strip()
+                # in_thread=True: prompt_toolkit runs in its own thread, so it never
+                # touches the event loop the agent uses.
+                text = session.prompt(HTML("<ansicyan><b>&gt;</b></ansicyan> "), in_thread=True).strip()
             except (EOFError, KeyboardInterrupt):
-                print()
                 break
             if not text:
                 continue
@@ -78,16 +85,16 @@ def repl(agent: Agent, ctx: SessionContext) -> None:
                 break
             if text == "/clear":
                 history = []
-                print("Chat cleared.")
+                render.info("Chat cleared.")
                 continue
 
             try:
                 history = runner.run(run_turn(agent, ctx, history, text))
             except KeyboardInterrupt:
-                print("\n  Cancelled. This turn was not saved.")
+                render.error("Cancelled. This turn was not saved.")
             except MaxTurnsExceeded:
-                print(f"\n  Stopped after {MAX_TURNS} steps. Try a smaller request.")
+                render.error(f"Stopped after {MAX_TURNS} steps. Try a smaller request.")
             except Exception as err:  # API, network or quota errors
-                print(f"\n  Error: {err}")
+                render.error(f"Error: {err}")
                 if DEBUG:
                     traceback.print_exc()
